@@ -1004,6 +1004,22 @@ describe("Bechedaw marketplace API", { skip: skipReason || false }, () => {
     // Sold listings are never recommended.
     assert.equal(result.data.listings.some((l) => l._id === state.finalizeListingId), false);
     assert.ok(result.data.listings.every((l) => l.price <= 2000));
+    assert.ok(Array.isArray(result.data.faqs));
+    assert.equal(result.data.faqs.length, 0);
+
+    // Marketplace questions are answered from the grounded FAQ, not invented listings.
+    const faq = await api("/api/ai/assistant", {
+      method: "POST",
+      body: { message: "How do I get a refund for a paid order?" },
+    });
+    assert.equal(faq.status, 200);
+    assert.equal(faq.data.source, "fallback");
+    assert.equal(faq.data.faqs.length, 1);
+    assert.equal(faq.data.faqs[0].id, "refund");
+    assert.ok(faq.data.faqs[0].answer.includes("admin"));
+    assert.equal(faq.data.listings.length, 0);
+    // No secrets or config keys are ever returned to the client.
+    assert.equal(JSON.stringify(faq.data).includes("geminiApiKey"), false);
 
     const tooSmall = await api("/api/ai/assistant", { method: "POST", body: { message: "a" } });
     assert.equal(tooSmall.status, 400);
