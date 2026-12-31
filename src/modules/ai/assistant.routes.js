@@ -204,6 +204,35 @@ function publicListing(doc) {
   return serializeListing({ ...doc, _id: doc._id });
 }
 
+class GeminiError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "GeminiError";
+    this.code = code;
+  }
+}
+
+// Maps Gemini HTTP failures to stable, safe error codes (never includes the API key).
+function classifyGeminiHttpError(status, apiMessage) {
+  const detail = String(apiMessage || "");
+  const isModelIssue =
+    status === 404 ||
+    /model.*(not found|not supported|unsupported|does not exist)|not found for api version|unknown model/i.test(detail);
+  if (isModelIssue) {
+    return new GeminiError(
+      "GEMINI_MODEL_UNAVAILABLE",
+      `Gemini model "${env.geminiModel}" is unavailable or unsupported (HTTP ${status}).`,
+    );
+  }
+  if (status === 400 || status === 401 || status === 403) {
+    return new GeminiError("GEMINI_API_KEY_INVALID", `Gemini rejected the request credentials (HTTP ${status}).`);
+  }
+  if (status === 429) {
+    return new GeminiError("GEMINI_RATE_LIMITED", "Gemini rate limit reached (HTTP 429).");
+  }
+  return new GeminiError("GEMINI_UPSTREAM_ERROR", `Gemini API returned HTTP ${status}.`);
+}
+
 async function askGemini(message, candidates) {
   const prompt = [
     "You are Bechedaw Assistant for a Bangladeshi second-hand marketplace.",
@@ -219,22 +248,49 @@ async function askGemini(message, candidates) {
   ].join("\n");
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.geminiModel)}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
-    }),
-    signal: AbortSignal.timeout(25000),
-  });
-  if (!response.ok) throw new Error(`Gemini API returned ${response.status}`);
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+      throw new GeminiError("GEMINI_TIMEOUT", "Gemini request timed out.");
+    }
+    throw new GeminiError("GEMINI_UNAVAILABLE", "Could not reach the Gemini API.");
+  }
+  if (!response.ok) {
+    let apiMessage = "";
+    try {
+      const raw = await response.text();
+      apiMessage = JSON.parse(raw)?.error?.message || "";
+    } catch {
+      apiMessage = "";
+    }
+    throw classifyGeminiHttpError(response.status, apiMessage);
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new GeminiError("GEMINI_INVALID_RESPONSE", "Gemini returned a non-JSON HTTP body.");
+  }
   let text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("") || "";
   text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  const parsed = JSON.parse(text);
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new GeminiError("GEMINI_INVALID_RESPONSE", "Gemini returned an invalid JSON answer.");
+  }
   if (!parsed || typeof parsed.reply !== "string" || !Array.isArray(parsed.recommendedListingIds)) {
-    throw new Error("Invalid Gemini response format");
+    throw new GeminiError("GEMINI_INVALID_RESPONSE", "Gemini response was missing required fields.");
   }
   return parsed;
 }
@@ -306,6 +362,7 @@ router.post(
     let output = null;
     let source = "fallback";
     let aiError = null;
+    let aiErrorCode = null;
 
     if (env.geminiApiKey) {
       try {
@@ -317,7 +374,20 @@ router.post(
         output = await askGemini(prompt, candidates);
         source = "gemini";
       } catch (error) {
-        aiError = "AI service is temporarily unavailable; showing database matches instead.";
+        const code = error instanceof GeminiError ? error.code : "GEMINI_UNAVAILABLE";
+        const detail = error instanceof Error ? error.message : "Unknown error";
+        // Safe to log: messages contain the model name / HTTP status, never the API key or URL.
+        console.warn(`[assistant] Gemini request failed (${code}): ${detail}`);
+        aiErrorCode = code;
+        if (code === "GEMINI_MODEL_UNAVAILABLE") {
+          aiError = `Configured Gemini model "${env.geminiModel}" is unavailable or unsupported. Set a supported model in GEMINI_AI_MODEL and restart the server. Showing database matches instead.`;
+        } else if (code === "GEMINI_API_KEY_INVALID") {
+          aiError = "The configured Gemini API key was rejected. Check GEMINI_API_KEY on the server. Showing database matches instead.";
+        } else if (code === "GEMINI_RATE_LIMITED") {
+          aiError = "The AI service is busy right now (rate limit). Showing database matches instead.";
+        } else {
+          aiError = "AI service is temporarily unavailable; showing database matches instead.";
+        }
       }
     }
 
@@ -346,12 +416,14 @@ router.post(
       success: true,
       reply: output.reply || "Here are the listings I found.",
       listings: recommended,
+      listingIds: recommended.map((listing) => listing._id),
       faqs,
       suggestedCategories: Array.isArray(output.suggestedCategories)
         ? output.suggestedCategories.filter((item) => typeof item === "string").slice(0, 5)
         : [],
       source,
       ...(aiError ? { notice: aiError } : {}),
+      ...(aiErrorCode ? { errorCode: aiErrorCode } : {}),
     });
   }),
 );

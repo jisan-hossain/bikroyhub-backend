@@ -1004,6 +1004,10 @@ describe("Bechedaw marketplace API", { skip: skipReason || false }, () => {
     // Sold listings are never recommended.
     assert.equal(result.data.listings.some((l) => l._id === state.finalizeListingId), false);
     assert.ok(result.data.listings.every((l) => l.price <= 2000));
+    assert.ok(Array.isArray(result.data.listingIds));
+    assert.deepEqual(result.data.listingIds, result.data.listings.map((l) => l._id));
+    assert.equal(result.data.errorCode, undefined);
+    assert.equal(result.data.notice, undefined);
     assert.ok(Array.isArray(result.data.faqs));
     assert.equal(result.data.faqs.length, 0);
 

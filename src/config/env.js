@@ -16,7 +16,9 @@ export const env = {
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
   stripeCurrency: (process.env.STRIPE_CURRENCY || "bdt").toLowerCase(),
   geminiApiKey: process.env.GEMINI_API_KEY || "",
-  geminiModel: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+  // GEMINI_AI_MODEL is the documented name; GEMINI_MODEL is kept for older env files.
+  geminiModel:
+    (process.env.GEMINI_AI_MODEL || process.env.GEMINI_MODEL || "").trim() || "gemini-2.0-flash",
   imgbbApiKey: process.env.IMGBB_API_KEY || "",
 };
 
