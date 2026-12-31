@@ -1,0 +1,105 @@
+import express from "express";
+import cors from "cors";
+import { rateLimit } from "express-rate-limit";
+import { env, getAllowedOrigins, getStripeMode } from "./config/env.js";
+import { getDB } from "./config/db.js";
+import { notFound, errorHandler } from "./middleware/error.js";
+import { asyncHandler } from "./utils/helpers.js";
+
+import categoryRoutes from "./modules/categories/category.routes.js";
+import userRoutes from "./modules/users/user.routes.js";
+import sellerApplicationRoutes from "./modules/sellerApplications/application.routes.js";
+import listingRoutes from "./modules/listings/listing.routes.js";
+import orderRoutes from "./modules/orders/order.routes.js";
+import paymentRoutes from "./modules/payments/payment.routes.js";
+import reviewRoutes from "./modules/reviews/review.routes.js";
+import wishlistRoutes from "./modules/wishlist/wishlist.routes.js";
+import notificationRoutes from "./modules/notifications/notification.routes.js";
+import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
+import assistantRoutes from "./modules/ai/assistant.routes.js";
+import uploadRoutes from "./modules/uploads/upload.routes.js";
+
+const app = express();
+
+const allowedOrigins = getAllowedOrigins();
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    credentials: true,
+  }),
+);
+app.use(express.json({ limit: "10mb" }));
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { success: false, message: "Too many assistant requests. Please wait a minute." },
+});
+const paymentLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { success: false, message: "Too many payment requests. Please wait a minute." },
+});
+
+app.get("/", (req, res) => {
+  res.json({ success: true, message: "Bechedaw.com API is running" });
+});
+
+app.get("/api/health", (req, res) => {
+  const database = (() => {
+    try {
+      return Boolean(getDB());
+    } catch {
+      return false;
+    }
+  })();
+  res.json({
+    success: true,
+    status: "ok",
+    database: database ? "connected" : "not-connected",
+    stripeMode: getStripeMode(),
+    stripeConfigured: Boolean(env.stripeSecretKey),
+    geminiConfigured: Boolean(env.geminiApiKey),
+    imgbbConfigured: Boolean(env.imgbbApiKey),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Backward-compatible route from the old skeleton.
+app.get(
+  "/products",
+  asyncHandler(async (req, res) => {
+    const products = await getDB()
+      .collection("listings")
+      .find({ status: "active", deleted: { $ne: true } })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray();
+    res.json(products.map((product) => ({ ...product, _id: product._id.toString() })));
+  }),
+);
+
+app.use("/api/categories", categoryRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/seller-applications", sellerApplicationRoutes);
+app.use("/api/listings", listingRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/payments", paymentLimiter, paymentRoutes);
+app.use("/api/reviews", reviewRoutes);
+app.use("/api/wishlist", wishlistRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/ai", aiLimiter, assistantRoutes);
+app.use("/api/uploads", uploadRoutes);
+
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;
