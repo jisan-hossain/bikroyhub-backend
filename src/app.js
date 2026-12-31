@@ -23,16 +23,41 @@ import contactRoutes from "./modules/contact/contact.routes.js";
 
 const app = express();
 
-const allowedOrigins = getAllowedOrigins();
+const configuredOrigins = getAllowedOrigins();
+const fallbackOrigins = [
+  "https://bikroyhub-frontend.vercel.app",
+  "https://bikroyhub-frontend-q5fdlbnrn-mdjisan400000-9634.vercel.app",
+  "http://localhost:3000",
+];
+const allowedOrigins = new Set([...configuredOrigins, ...fallbackOrigins]);
+
+const isAllowedVercelPreview = (origin) => {
+  try {
+    const { hostname, protocol } = new URL(origin);
+    return (
+      protocol === "https:" &&
+      hostname.endsWith(".vercel.app") &&
+      hostname.startsWith("bikroyhub-frontend")
+    );
+  } catch {
+    return false;
+  }
+};
+
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      if (!origin || allowedOrigins.has(origin) || isAllowedVercelPreview(origin)) {
+        return callback(null, true);
+      }
       return callback(new Error("Origin not allowed by CORS"));
     },
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
+app.options("*", cors());
 app.use(express.json({ limit: "10mb" }));
 
 const aiLimiter = rateLimit({
