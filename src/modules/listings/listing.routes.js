@@ -305,7 +305,10 @@ router.get(
     if (!existing) throw new AppError(404, "Listing not found");
     const isOwner = req.user?.id === existing.sellerId.toString();
     const isAdmin = req.user?.role === "admin";
-    if (existing.status !== "active" && !isOwner && !isAdmin) {
+    // Active and sold listings are public (sold ones remain viewable with a sold
+    // banner and their reviews). Pending/rejected drafts stay private to owner/admin.
+    const publiclyVisible = existing.status === "active" || existing.status === "sold";
+    if (!publiclyVisible && !isOwner && !isAdmin) {
       throw new AppError(404, "Listing not found");
     }
     const listing = existing.status === "active"
