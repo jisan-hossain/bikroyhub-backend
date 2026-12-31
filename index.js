@@ -4,15 +4,16 @@ import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 
 const app = express();
-const PORT = process.env.PORT || 5001;
+const PORT = Number(process.env.PORT) || 5001;
+const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/bikroyhub";
 
 // Middleware
-app.use(cors());
+app.use(cors({ origin: CLIENT_URL, credentials: true }));
 app.use(express.json());
 
-// MongoDB URI
-const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.k4uzpdp.mongodb.net/`;
-const client = new MongoClient(uri);
+// MongoDB connection
+const client = new MongoClient(MONGODB_URI);
 
 async function run() {
   try {
