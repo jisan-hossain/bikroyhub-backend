@@ -162,7 +162,7 @@ async function seed() {
       category: "home-appliances",
       condition: "used",
       location: "Bashundhara, Dhaka",
-      images: ["https://images.unsplash.com/photo-1631545806609-35d4b2f6c7ad?auto=format&fit=crop&w=900&q=80"],
+      images: ["https://upload.wikimedia.org/wikipedia/commons/thumb/e/ea/Sanyo_SAP-KRV-93EH.jpg/960px-Sanyo_SAP-KRV-93EH.jpg"],
       status: "pending",
       isFeatured: false,
     },

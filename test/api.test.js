@@ -350,6 +350,12 @@ describe("Bechedaw marketplace API", { skip: skipReason || false }, () => {
     const rejectedUser = await api("/api/users/me", { token: tokens.applicant2 });
     assert.equal(rejectedUser.data.user.role, "user");
     assert.equal(rejectedUser.data.user.sellerStatus, "rejected");
+
+    // Re-applying after rejection puts the account back into pending review.
+    const reapplied = await api("/api/seller-applications", { method: "POST", token: tokens.applicant2, body: payload });
+    assert.equal(reapplied.status, 201);
+    const reappliedUser = await api("/api/users/me", { token: tokens.applicant2 });
+    assert.equal(reappliedUser.data.user.sellerStatus, "pending");
   });
 
   test("listings: approval workflow, ownership, search, feature and soft delete", async () => {

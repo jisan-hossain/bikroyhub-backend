@@ -64,6 +64,11 @@ router.post(
       updatedAt: now,
     };
     const result = await db.collection("sellerApplications").insertOne(doc);
+    // Re-applying resets a previous rejection back to pending review.
+    await db.collection("user").updateOne(
+      { _id: userId },
+      { $set: { sellerStatus: "pending", updatedAt: now } },
+    );
     res.status(201).json({
       success: true,
       message: "Seller application submitted. Admin review is pending.",
