@@ -1,15 +1,31 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { env } from "../config/env.js";
-import { getDB } from "../config/db.js";
+import { connectDB, getDB } from "../config/db.js";
 import { AppError, isValidObjectId, serializeUser, toObjectId } from "../utils/helpers.js";
 
 let remoteJwks = null;
+let dbConnectPromise = null;
 
 function getJwks() {
   if (!remoteJwks) {
     remoteJwks = createRemoteJWKSet(new URL(`${env.authUrl}/api/auth/jwks`));
   }
   return remoteJwks;
+}
+
+async function resolveDB() {
+  try {
+    return getDB();
+  } catch {
+    if (!dbConnectPromise) {
+      dbConnectPromise = connectDB().catch((err) => {
+        dbConnectPromise = null;
+        throw err;
+      });
+    }
+    await dbConnectPromise;
+    return getDB();
+  }
 }
 
 // Verifies the Better Auth JWT against the frontend's public JWKS.
@@ -31,20 +47,23 @@ export async function verifyToken(req, res, next) {
       });
       payload = result.payload;
     } catch (error) {
-      if (error.name === "TypeError") {
+      if (error?.name === "TypeError") {
         throw new AppError(503, "Authentication service is temporarily unavailable");
       }
       throw new AppError(401, "Invalid or expired session token");
     }
 
     const userId = payload.sub || payload.id;
-    if (!userId || !isValidObjectId(userId)) {
+    if (!userId) {
       throw new AppError(401, "Invalid session token");
     }
 
-    const user = await getDB()
-      .collection("user")
-      .findOne({ _id: toObjectId(userId) });
+    const db = await resolveDB();
+    const filter = isValidObjectId(userId)
+      ? { $or: [{ _id: toObjectId(userId) }, { _id: String(userId) }] }
+      : { _id: String(userId) };
+
+    const user = await db.collection("user").findOne(filter);
     if (!user) throw new AppError(401, "User account not found");
     if (user.isBanned) throw new AppError(403, "Your account has been banned");
 

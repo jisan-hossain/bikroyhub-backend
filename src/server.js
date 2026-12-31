@@ -2,7 +2,7 @@ import app from "./app.js";
 import { connectDB, closeDB } from "./config/db.js";
 import { env } from "./config/env.js";
 
-async function start() {
+export async function start() {
   try {
     await connectDB();
     console.log("MongoDB connected");
@@ -23,4 +23,6 @@ async function start() {
   process.on("SIGTERM", shutdown);
 }
 
-start();
+if (!process.env.VERCEL) {
+  start();
+}

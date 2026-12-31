@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import { rateLimit } from "express-rate-limit";
 import { env, getAllowedOrigins, getStripeMode } from "./config/env.js";
-import { getDB } from "./config/db.js";
+import { connectDB, getDB } from "./config/db.js";
 import { notFound, errorHandler } from "./middleware/error.js";
 import { asyncHandler } from "./utils/helpers.js";
 
@@ -57,8 +57,34 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
-app.options("*", cors());
 app.use(express.json({ limit: "10mb" }));
+
+// Cache DB connection promise across warm serverless invocations.
+let dbConnectPromise = null;
+async function ensureDB() {
+  try {
+    return getDB();
+  } catch {
+    if (!dbConnectPromise) {
+      dbConnectPromise = connectDB().catch((err) => {
+        dbConnectPromise = null;
+        throw err;
+      });
+    }
+    await dbConnectPromise;
+    return getDB();
+  }
+}
+
+app.use(
+  asyncHandler(async (req, res, next) => {
+    if (req.method === "OPTIONS" || req.path === "/" || req.path === "/api/health") {
+      return next();
+    }
+    await ensureDB();
+    next();
+  }),
+);
 
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -79,18 +105,21 @@ app.get("/", (req, res) => {
   res.json({ success: true, message: "Bechedaw.com API is running" });
 });
 
-app.get("/api/health", (req, res) => {
-  const database = (() => {
-    try {
-      return Boolean(getDB());
-    } catch {
-      return false;
-    }
-  })();
+app.get("/api/health", async (req, res) => {
+  let database = false;
+  let dbError = null;
+  try {
+    await ensureDB();
+    database = Boolean(getDB());
+  } catch (err) {
+    database = false;
+    dbError = err?.message || String(err);
+  }
   res.json({
     success: true,
     status: "ok",
     database: database ? "connected" : "not-connected",
+    dbError,
     stripeMode: getStripeMode(),
     stripeConfigured: Boolean(env.stripeSecretKey),
     geminiConfigured: Boolean(env.geminiApiKey),
@@ -103,7 +132,8 @@ app.get("/api/health", (req, res) => {
 app.get(
   "/products",
   asyncHandler(async (req, res) => {
-    const products = await getDB()
+    const db = await ensureDB();
+    const products = await db
       .collection("listings")
       .find({ status: "active", deleted: { $ne: true } })
       .sort({ createdAt: -1 })
