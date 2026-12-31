@@ -47,6 +47,7 @@ async function ensureIndexes(database) {
     database.collection("sellerApplications").createIndex({ userId: 1, createdAt: -1 }),
     database.collection("sellerApplications").createIndex({ status: 1, createdAt: -1 }),
     database.collection("notifications").createIndex({ userId: 1, read: 1, createdAt: -1 }),
+    database.collection("newsletterSubscribers").createIndex({ email: 1 }, { unique: true }),
   ]);
 }
 

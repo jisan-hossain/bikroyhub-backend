@@ -18,6 +18,8 @@ import notificationRoutes from "./modules/notifications/notification.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import assistantRoutes from "./modules/ai/assistant.routes.js";
 import uploadRoutes from "./modules/uploads/upload.routes.js";
+import newsletterRoutes from "./modules/newsletter/newsletter.routes.js";
+import contactRoutes from "./modules/contact/contact.routes.js";
 
 const app = express();
 
@@ -98,6 +100,8 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/ai", aiLimiter, assistantRoutes);
 app.use("/api/uploads", uploadRoutes);
+app.use("/api/newsletter", newsletterRoutes);
+app.use("/api/contact", contactRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
