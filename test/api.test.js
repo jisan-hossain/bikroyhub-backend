@@ -733,6 +733,15 @@ describe("Bechedaw marketplace API", { skip: skipReason || false }, () => {
     assert.equal(await db.collection("orders").countDocuments({ listingId }), 1);
     assert.equal(await buyerNote(), 1);
     assert.equal(await sellerNote(), 1);
+
+    // Replaying finalizePayment on a refunded payment must be rejected (409).
+    const refundedPaymentDoc = { ...paymentPaid, status: "refunded", paymentStatus: "refunded" };
+    await db.collection("payments").updateOne({ _id: paymentId }, { $set: { status: "refunded", paymentStatus: "refunded" } });
+    await assert.rejects(
+      () => finalizePayment(session, refundedPaymentDoc),
+      (err) => err.status === 409,
+    );
+    await db.collection("payments").updateOne({ _id: paymentId }, { $set: { status: "paid", paymentStatus: "paid" } });
   });
 
   test("order lifecycle: access control, ship, deliver and cancel rules", async () => {
@@ -895,6 +904,8 @@ describe("Bechedaw marketplace API", { skip: skipReason || false }, () => {
     assert.equal(allPayments.status, 200);
     assert.ok(allPayments.data.payments.some((p) => p.orderId === orderId));
     assert.equal((await api("/api/payments?status=unknown", { token: tokens.admin })).status, 400);
+    assert.equal((await api("/api/payments/my?status=unknown", { token: tokens.buyer2 })).status, 400);
+    assert.equal((await api("/api/payments/seller?status=unknown", { token: tokens.seller })).status, 400);
 
     // Payment status sync for a paid order is a read-only no-op (no Stripe call).
     const statusSync = await api(`/api/payments/status/${orderId}`, { token: tokens.buyer2 });
@@ -997,10 +1008,13 @@ describe("Bechedaw marketplace API", { skip: skipReason || false }, () => {
     const result = await api("/api/ai/assistant", { method: "POST", body: { message: "I need a phone under 2000 taka" } });
     assert.equal(result.status, 200);
     assert.equal(result.data.source, "fallback");
+    assert.equal(result.data.mode, "marketplace");
     assert.equal(typeof result.data.reply, "string");
     assert.ok(result.data.reply.length > 0);
     assert.ok(Array.isArray(result.data.listings));
     assert.ok(result.data.listings.some((l) => l._id === state.listingId));
+    const matchedListing = result.data.listings.find((l) => l._id === state.listingId);
+    assert.ok(Array.isArray(matchedListing.images) && matchedListing.images.length > 0);
     // Sold listings are never recommended.
     assert.equal(result.data.listings.some((l) => l._id === state.finalizeListingId), false);
     assert.ok(result.data.listings.every((l) => l.price <= 2000));

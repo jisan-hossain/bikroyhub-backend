@@ -150,12 +150,24 @@ async function listPaymentsWithDetails(filter, query, defaultLimit = 20) {
   };
 }
 
+const VALID_PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded"];
+
+function parseStatusFilter(rawStatus) {
+  if (!rawStatus) return null;
+  const status = String(rawStatus).toLowerCase();
+  if (!VALID_PAYMENT_STATUSES.includes(status)) {
+    throw new AppError(400, "Invalid payment status filter");
+  }
+  return status;
+}
+
 router.get(
   "/my",
   verifyToken,
   asyncHandler(async (req, res) => {
     const filter = { userId: toObjectId(req.user.id) };
-    if (req.query.status) filter.status = String(req.query.status);
+    const status = parseStatusFilter(req.query.status);
+    if (status) filter.status = status;
     const result = await listPaymentsWithDetails(filter, req.query);
     res.json({ success: true, ...result });
   }),
@@ -167,7 +179,8 @@ router.get(
   requireApprovedSeller,
   asyncHandler(async (req, res) => {
     const filter = { sellerId: toObjectId(req.user.id) };
-    if (req.query.status) filter.status = String(req.query.status);
+    const status = parseStatusFilter(req.query.status);
+    if (status) filter.status = status;
     const result = await listPaymentsWithDetails(filter, req.query);
     res.json({ success: true, ...result });
   }),
@@ -179,13 +192,8 @@ router.get(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const filter = {};
-    if (req.query.status) {
-      const status = String(req.query.status).toLowerCase();
-      if (!["pending", "paid", "failed", "refunded"].includes(status)) {
-        throw new AppError(400, "Invalid payment status filter");
-      }
-      filter.status = status;
-    }
+    const status = parseStatusFilter(req.query.status);
+    if (status) filter.status = status;
     const search = String(req.query.search || "").trim();
     if (search) {
       const regex = new RegExp(escapeRegex(search), "i");

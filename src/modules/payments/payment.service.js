@@ -102,9 +102,12 @@ export async function finalizePayment(session, payment) {
 
   const order = await db.collection("orders").findOne({ _id: orderId });
   if (!order) throw new AppError(404, "Order not found for this payment");
+  if (payment.status === "refunded" || order.paymentStatus === "refunded" || order.status === "refunded") {
+    throw new AppError(409, "This payment has already been refunded and cannot be re-verified as paid");
+  }
 
   const previousPayment = await db.collection("payments").findOneAndUpdate(
-    { _id: payment._id },
+    { _id: payment._id, status: { $ne: "refunded" } },
     {
       $set: {
         status: "paid",
@@ -127,7 +130,9 @@ export async function finalizePayment(session, payment) {
     },
     { returnDocument: "before" },
   );
-  if (!previousPayment) throw new AppError(404, "Payment record not found");
+  if (!previousPayment) {
+    throw new AppError(409, "This payment has already been refunded or is no longer eligible");
+  }
   const wasAlreadyPaid = previousPayment.status === "paid";
 
   const orderUpdate = await db.collection("orders").updateOne(
@@ -423,6 +428,9 @@ export async function verifyCheckout(user, rawSessionId) {
   if (!order) throw new AppError(404, "Order not found for this payment");
 
   assertSessionMatches(session, payment, order, user.id);
+  if (payment.status === "refunded" || order.paymentStatus === "refunded" || order.status === "refunded") {
+    throw new AppError(409, "This payment has already been refunded");
+  }
   if (!customer_email) {
     // Stripe may omit email for some payment methods; keep stored buyer email fallback.
   }

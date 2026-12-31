@@ -184,7 +184,13 @@ router.patch(
       }
       updates.status = "shipped";
       updates.shippedAt = now;
-      await db.collection("orders").updateOne({ _id: orderId }, { $set: updates });
+      const shipResult = await db.collection("orders").updateOne(
+        { _id: orderId, status: "confirmed", paymentStatus: "paid" },
+        { $set: updates },
+      );
+      if (shipResult.matchedCount === 0) {
+        throw new AppError(409, "Only paid and confirmed orders can be marked as shipped");
+      }
       await createNotification({
         userId: order.buyerId,
         type: "order",
@@ -199,7 +205,13 @@ router.patch(
       }
       updates.status = "delivered";
       updates.deliveredAt = now;
-      await db.collection("orders").updateOne({ _id: orderId }, { $set: updates });
+      const deliverResult = await db.collection("orders").updateOne(
+        { _id: orderId, status: "shipped", paymentStatus: "paid" },
+        { $set: updates },
+      );
+      if (deliverResult.matchedCount === 0) {
+        throw new AppError(409, "Only shipped and paid orders can be marked as delivered");
+      }
       await createNotification({
         userId: order.sellerId,
         type: "order",
@@ -228,6 +240,17 @@ router.patch(
             if (error.type !== "StripeInvalidRequestError") throw error;
           }
         }
+      }
+      updates.status = "cancelled";
+      updates.cancelledAt = now;
+      const cancelResult = await db.collection("orders").updateOne(
+        { _id: orderId, status: "pending", paymentStatus: "unpaid" },
+        { $set: updates },
+      );
+      if (cancelResult.matchedCount === 0) {
+        throw new AppError(409, "Order status changed and can no longer be cancelled");
+      }
+      if (payment?.status === "pending") {
         await db.collection("payments").updateOne(
           { _id: payment._id, status: "pending" },
           {
@@ -240,9 +263,6 @@ router.patch(
           },
         );
       }
-      updates.status = "cancelled";
-      updates.cancelledAt = now;
-      await db.collection("orders").updateOne({ _id: orderId }, { $set: updates });
       await db.collection("listings").updateOne(
         { _id: order.listingId, reservedOrderId: order._id },
         { $set: { reservedOrderId: null, reservedUntil: null } },
@@ -290,10 +310,13 @@ router.patch(
         },
       },
     );
-    await db.collection("orders").updateOne(
-      { _id: orderId },
+    const orderRefundUpdate = await db.collection("orders").updateOne(
+      { _id: orderId, paymentStatus: "paid", status: { $nin: ["refunded", "cancelled"] } },
       { $set: { status: "refunded", paymentStatus: "refunded", refundedAt: now, updatedAt: now } },
     );
+    if (orderRefundUpdate.matchedCount === 0) {
+      throw new AppError(409, "Order has already been refunded or is no longer eligible");
+    }
     if (order.status === "confirmed" || order.status === "pending") {
       await db.collection("listings").updateOne(
         { _id: order.listingId, deleted: { $ne: true }, status: "sold" },

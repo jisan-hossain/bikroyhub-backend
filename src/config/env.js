@@ -1,25 +1,52 @@
-import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+
+// Load backend/.env relative to this file so starting node from the repo root
+// still picks up backend/.env. Explicit process.env values (e.g. tests) win.
+const backendEnvPath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../.env",
+);
+dotenv.config({ path: backendEnvPath, override: false });
 
 const cleanUrl = (value, fallback) => (value || fallback).replace(/\/+$/, "");
+
+// Trim whitespace and strip accidental wrapping quotes from env values.
+export function cleanEnvValue(value) {
+  let cleaned = String(value ?? "").trim();
+  if (
+    cleaned.length >= 2 &&
+    ((cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'")))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
+export function cleanGeminiModel(value) {
+  const cleaned = cleanEnvValue(value).replace(/^models\//i, "").trim();
+  return cleaned || "gemini-2.0-flash";
+}
 
 export const env = {
   nodeEnv: process.env.NODE_ENV || "development",
   port: Number(process.env.PORT) || 5001,
-  clientUrl: cleanUrl(process.env.CLIENT_URL, "http://localhost:3000"),
+  clientUrl: cleanUrl(cleanEnvValue(process.env.CLIENT_URL), "http://localhost:3000"),
   authUrl: cleanUrl(
-    process.env.BETTER_AUTH_URL || process.env.CLIENT_URL,
+    cleanEnvValue(process.env.BETTER_AUTH_URL) || cleanEnvValue(process.env.CLIENT_URL),
     "http://localhost:3000",
   ),
   mongoUri:
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/bikroyhub",
-  dbName: process.env.DB_NAME || "bikroyhub",
-  stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
-  stripeCurrency: (process.env.STRIPE_CURRENCY || "bdt").toLowerCase(),
-  geminiApiKey: process.env.GEMINI_API_KEY || "",
+    cleanEnvValue(process.env.MONGODB_URI) || "mongodb://127.0.0.1:27017/bikroyhub",
+  dbName: cleanEnvValue(process.env.DB_NAME) || "bikroyhub",
+  stripeSecretKey: cleanEnvValue(process.env.STRIPE_SECRET_KEY),
+  stripeCurrency: (cleanEnvValue(process.env.STRIPE_CURRENCY) || "bdt").toLowerCase(),
+  geminiApiKey: cleanEnvValue(process.env.GEMINI_API_KEY),
   // GEMINI_AI_MODEL is the documented name; GEMINI_MODEL is kept for older env files.
-  geminiModel:
-    (process.env.GEMINI_AI_MODEL || process.env.GEMINI_MODEL || "").trim() || "gemini-2.0-flash",
-  imgbbApiKey: process.env.IMGBB_API_KEY || "",
+  geminiModel: cleanGeminiModel(process.env.GEMINI_AI_MODEL || process.env.GEMINI_MODEL),
+  imgbbApiKey: cleanEnvValue(process.env.IMGBB_API_KEY),
 };
 
 // Only reads the key prefix. The secret value is never returned or logged.
