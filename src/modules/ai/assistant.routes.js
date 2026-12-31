@@ -30,6 +30,7 @@ async function loadCandidates(searchTokens = []) {
     description: listing.description.slice(0, 400),
     price: listing.price,
     category: categoryMap.get(listing.categoryId.toString()) || "Uncategorized",
+    status: "active",
     condition: listing.condition,
     location: listing.location,
     views: listing.views || 0,
